@@ -9,12 +9,13 @@ router.get('/', async (req, res, next)=>{
         await prisma.$queryRaw`SELECT 1`;
         res.status(200).json({
             success: true,
-            message: "House Of Bore API is running",
+            message: "House of bore API is running",
             database: "Connected"
         });
-    }catch(error){
-        next(error);
+    }catch(err){
+        next(err);
     }
 });
 
 export default router;
+
