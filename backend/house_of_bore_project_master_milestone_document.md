@@ -330,13 +330,8 @@ src/
 - 404 middleware implemented.
 - Server startup configuration implemented.
 
----
-
-## 6. REMAINING DEVELOPMENT ROADMAP
-
-The following milestones are planned and not yet completed.
-
 ### MILESTONE 8 — Backend standards and architecture
+**Status:** `COMPLETED`
 - Standard API response format.
 - Centralized error handling.
 - Request validation.

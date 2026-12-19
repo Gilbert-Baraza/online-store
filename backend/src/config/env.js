@@ -12,6 +12,15 @@ const envSchema = z.object({
 
     FRONTEND_URL: z.string().url().default("http://localhost:5173"),
 
+    JWT_ACCESS_SECRET: z.string().min(32),
+
+    JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
+
+    JWT_REFRESH_EXPIRES_IN_DAYS: z.coerce.number().int().positive().default(7),
+    
+    GOOGLE_CLIENT_ID: z.string().min(1),
+
+
 });
 
 const result = envSchema.safeParse(process.env);

@@ -8,6 +8,7 @@ import { logger } from './lib/logger.js';
 import { env } from './config/env.js'
 import { notFoundHandler } from './middleware/notFound.middleware.js'
 import { errorHandler } from './middleware/errorHandler.middleware.js'
+import  authRouter  from './routes/auth.routes.js'
 
 import healthRoutes  from './routes/health.routes.js';
 
@@ -30,10 +31,9 @@ app.use(express.urlencoded({extended:true}));
 
 //api routes
 app.use("/api/health", healthRoutes);
-
+app.use("/api/auth", authRouter)
 //error handler
 app.use(notFoundHandler);
 app.use(errorHandler);
 
 export default app;
-
