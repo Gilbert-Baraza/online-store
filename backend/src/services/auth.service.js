@@ -5,7 +5,8 @@ import jwt from 'jsonwebtoken'
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { env } from '../config/env.js';
-
+import { sendVerificationEmail } from './email.service.js';
+import { logger } from '../lib/logger.js';
 
 export const registerCustomer = async ({ name, email, phone, password }) => {
     const normalizedEmail = email.toLowerCase().trim();
@@ -59,9 +60,20 @@ export const registerCustomer = async ({ name, email, phone, password }) => {
             },
         });
 
+        let verificationEmailSent = true;
+        try {
+            await sendVerificationEmail(customer.email, verificationToken)
+        } catch (emailError) {
+            verificationEmailSent = false;
+            logger.error(
+                { err: emailError, customerId: customer.customerId },
+                "Failed to send verification email during registration"
+            );
+        }
+
         return {
             customer,
-            verificationToken,
+            verificationEmailSent
         };
     } catch (error) {
         if (error.code === "P2002") {
@@ -74,6 +86,12 @@ export const registerCustomer = async ({ name, email, phone, password }) => {
         throw error;
     }
 };
+
+// Pre-compute a dummy Argon2id hash once when the module loads
+// so every failed login executes the same CPU-intensive verification.
+const DUMMY_PASSWORD_HASH = await argon2.hash("dummy-password-for-timing-protection", {
+    type: argon2.argon2id,
+});
 
 export const loginCustomer = async ({email, password})=>{
     const normalizedEmail = email.toLowerCase().trim();
@@ -90,15 +108,13 @@ export const loginCustomer = async ({email, password})=>{
             },
         },
     });
+
     const authentication = customer?.authenticationIdentities[0];
-    if( !authentication?.passwordHash){
+    const hashToVerify = authentication?.passwordHash || DUMMY_PASSWORD_HASH;
+    const passwordMatches = await argon2.verify(hashToVerify, password);
+
+    if( !authentication?.passwordHash || !passwordMatches){
         throw new AppError("Invalid email or password", 401)
-    }
-
-    const passwordMatches = await argon2.verify(authentication.passwordHash, password);
-
-    if(!passwordMatches){
-        throw new AppError("Invalid email or password", 401);
     }
 
     if(customer.accountStatus !== "ACTIVE"){
@@ -137,4 +153,282 @@ export const loginCustomer = async ({email, password})=>{
         accessToken,
         refreshToken,
     };
+}
+
+export const refreshCustomerSession = async (refreshToken) => {
+    if (!refreshToken) {
+        throw new AppError("Refresh token is required", 401);
+    }
+
+    const tokenHash = crypto
+        .createHash("sha256")
+        .update(refreshToken)
+        .digest("hex");
+
+    // Generate the replacement token.
+    const newRefreshToken = crypto.randomBytes(64).toString("hex");
+
+    const newTokenHash = crypto
+        .createHash("sha256")
+        .update(newRefreshToken)
+        .digest("hex");
+
+    const now = new Date();
+
+    const newExpiresAt = new Date(
+        now.getTime() +
+        env.JWT_REFRESH_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000
+    );
+
+    const result = await prisma.$transaction(async (tx) => {
+        const existingToken = await tx.refreshToken.findUnique({
+            where: { tokenHash },
+            include: {
+                customer: true,
+            },
+        });
+
+        if (!existingToken) {
+            return { error: "INVALID" };
+        }
+
+        // Detect reuse of a previously revoked refresh token.
+        if (existingToken.revokedAt) {
+            await tx.refreshToken.updateMany({
+                where: {
+                    tokenFamily: existingToken.tokenFamily,
+                    revokedAt: null,
+                },
+                data: {
+                    revokedAt: now,
+                },
+            });
+
+            return { error: "REUSE" };
+        }
+
+        if (existingToken.expiresAt <= now) {
+            return { error: "EXPIRED" };
+        }
+
+        if (existingToken.customer.accountStatus !== "ACTIVE") {
+            return { error: "INACTIVE" };
+        }
+
+        // Atomically revoke the old token.
+        const revoked = await tx.refreshToken.updateMany({
+            where: {
+                refreshTokenId: existingToken.refreshTokenId,
+                revokedAt: null,
+                expiresAt: { gt: now },
+            },
+            data: {
+                revokedAt: now,
+            },
+        });
+
+        if (revoked.count !== 1) {
+            await tx.refreshToken.updateMany({
+                where: {
+                    tokenFamily: existingToken.tokenFamily,
+                    revokedAt: null,
+                },
+                data: {
+                    revokedAt: now,
+                },
+            });
+
+            return { error: "REUSE" };
+        }
+
+        // Create a replacement token in the same session family.
+        await tx.refreshToken.create({
+            data: {
+                customerId: existingToken.customerId,
+                tokenHash: newTokenHash,
+                tokenFamily: existingToken.tokenFamily,
+                expiresAt: newExpiresAt,
+            },
+        });
+
+        return {
+            customerId: existingToken.customerId,
+            refreshToken: newRefreshToken,
+        };
+    });
+
+    if (result.error) {
+        const errorMap = {
+            INVALID: { message: "Invalid refresh token", status: 401 },
+            REUSE: { message: "Refresh token reuse detected. Please log in again.", status: 401 },
+            EXPIRED: { message: "Refresh token has expired", status: 401 },
+            INACTIVE: { message: "Your account is not active", status: 403 },
+        };
+
+        const { message, status } = errorMap[result.error];
+        throw new AppError(message, status);
+    }
+
+    // Issue a new short-lived access token.
+    const accessToken = jwt.sign(
+        {
+            sub: result.customerId,
+            type: "access",
+        },
+        env.JWT_ACCESS_SECRET,
+        {
+            expiresIn: env.JWT_ACCESS_EXPIRES_IN,
+        }
+    );
+
+    return {
+        accessToken,
+        refreshToken: result.refreshToken,
+    };
+};
+
+export const logoutCustomer = async (refreshToken) =>{
+    if(!refreshToken) return;
+
+    const tokenHash = crypto.createHash("SHA256").update(refreshToken).digest("hex")
+
+    await prisma.refreshToken.updateMany({
+        where: {
+            tokenHash,
+            revokedAt: null,
+        },
+        data: {
+            revokedAt: new Date(),
+        }
+    });
+}
+
+
+export const verifyCustomerEmail  = async (token) => {
+    if (!token) {
+        throw new AppError("Verification token is required", 400);
+    }
+
+    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+    const now = new Date();
+
+    return prisma.$transaction(async (tx) => {
+        // Find verification token and its associated customer
+        const verificationToken = await tx.emailVerificationToken.findUnique({
+            where: {
+                tokenHash,
+            },
+            include: {
+                customer: true,
+            },
+        });
+
+        if (!verificationToken) {
+            throw new AppError("Invalid verification token", 400);
+        }
+
+        if (verificationToken.usedAt) {
+            throw new AppError("Verification token has already been used", 400);
+        }
+
+        if (verificationToken.expiresAt <= now) {
+            throw new AppError("Verification token has expired", 400);
+        }
+
+        if (verificationToken.customer.emailVerified) {
+            throw new AppError("Email is already verified", 400);
+        }
+
+        // Atomically consume the token to prevent concurrent double-verification
+        const consumed = await tx.emailVerificationToken.updateMany({
+            where: {
+                tokenId: verificationToken.tokenId,
+                usedAt: null,
+                expiresAt: { gt: now },
+            },
+            data: {
+                usedAt: now,
+            },
+        });
+
+        if (consumed.count !== 1) {
+            throw new AppError("Verification token is invalid or has expired", 400);
+        }
+
+        // Mark the customer's email as verified
+        const customer = await tx.customer.update({
+            where: {
+                customerId: verificationToken.customerId,
+            },
+            data: {
+                emailVerified: true,
+            },
+            select: {
+                customerId: true,
+                name: true,
+                email: true,
+                emailVerified: true,
+            },
+        });
+
+        return customer;
+    });
+};
+
+
+export const resendCustomerVerification = async (email) =>{
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const customer = await prisma.customer.findUnique({
+        where: {
+            email: normalizedEmail
+        },
+        select:{
+            customerId: true,
+            email: true,
+            emailVerified: true,
+            accountStatus: true,
+        },
+    });
+
+    if(!customer || customer.emailVerified || customer.accountStatus !== "ACTIVE") return;
+
+    const verificationToken = crypto.randomBytes(32).toString("hex");
+
+    const tokenHash = crypto.createHash("SHA256").update(verificationToken).digest("hex");
+
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    
+    await prisma.$transaction( async(tx)=>{
+        //Invalidate previous verification token
+        await tx.emailVerificationToken.updateMany({
+            where: {
+                customerId: customer.customerId,
+                usedAt: null,
+            },
+            data: {
+                usedAt: new Date(),
+            },
+        });
+
+        //create a new verification token
+        await tx.emailVerificationToken.create({
+            data: {
+                customerId: customer.customerId,
+                tokenHash,
+                expiresAt,
+            },
+        });
+    });
+
+    
+    try {
+        await sendVerificationEmail(customer.email, verificationToken);
+    } catch (emailError) {
+        logger.error(
+            { err: emailError, customerId: customer.customerId },
+            "Failed to send verification email during registration"
+        );
+    }
+    
 }

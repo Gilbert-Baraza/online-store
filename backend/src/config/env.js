@@ -20,7 +20,12 @@ const envSchema = z.object({
     
     GOOGLE_CLIENT_ID: z.string().min(1),
 
-
+    SMTP_HOST: z.string().min(1),
+    SMTP_PORT: z.coerce.number().int().positive(),
+    SMTP_SECURE: z.coerce.boolean().default(false),
+    SMTP_USER: z.string().min(1),
+    SMTP_PASSWORD: z.string().min(1),
+    EMAIL_FROM: z.string().email(),
 });
 
 const result = envSchema.safeParse(process.env);

@@ -1,6 +1,8 @@
-import { loginCustomer, registerCustomer } from "../services/auth.service.js";
+import { loginCustomer, registerCustomer, refreshCustomerSession, logoutCustomer, verifyCustomerEmail , resendCustomerVerification} from "../services/auth.service.js";
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { env } from '../config/env.js'
+
+
 
 export const register = async (req, res, next) =>{
     try{
@@ -33,6 +35,77 @@ export const login = async (req, res, next) =>{
 
         return res.status(200).json(ApiResponse.success("Login successful",{customer: result.customer, accessToken: result.accessToken},));
     }catch(error){
+        next(error);
+    }
+};
+
+export const refresh = async (req, res, next)=>{
+    try {
+        const refreshToken = req.cookies?.house_of_bore_refresh;
+
+        const result = await refreshCustomerSession(refreshToken);
+        res.cookie(
+            "house_of_bore_refresh", 
+            result.refreshToken,
+            {
+                httpOnly: true, 
+                secure: env.NODE_ENV === "production",
+                sameSite: "lax",
+                path: "api/auth",
+                maxAge: env.JWT_REFRESH_EXPIRES_IN_DAYS * 42 * 60 * 60 * 1000,
+            }
+        );
+
+        return res.status(200).json(
+            ApiResponse.success("Session refreshed successfully", {accessToken: result.accessToken,})
+        );
+        
+    }catch(error){
+        next(error);
+    }
+}
+
+export const getCurrentCustomer = (req, res) =>{
+    res.status(200).json(ApiResponse.success(
+        "Customer profile retrieved successfully",
+        req.customer
+    ));
+}
+
+export const logout = async (req, res, next) => {
+    try {
+        const refreshToken = req.cookies?.house_of_bore_refresh;
+
+        await logoutCustomer(refreshToken);
+
+        res.clearCookie("house_of_bore_refresh",{
+            httpOnly: true,
+            secure: env.NODE_ENV === "production",
+            sameSite: "lax",
+            path: "api/auth",
+        });
+
+        res.status(200).json(ApiResponse.success("Logged out successfully"));
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const verifyEmail = async (req, res, next) =>{
+    try {
+        const customer = await verifyCustomerEmail (req.validated.body.token);
+        res.status(200).json(ApiResponse.success("Email verified successfully", customer));
+    } catch (error) {
+        next(error)
+    }
+};
+
+export const resendVerification = async (req, res, next)=>{
+    try {
+        await resendCustomerVerification(req.validated.body.email);
+        console.log(req.validated.body.email);
+        res.status(200).json(ApiResponse.success( "If the account exists and requires verification, a verification email will be sent."))
+    } catch (error) {
         next(error);
     }
 };
