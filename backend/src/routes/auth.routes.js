@@ -1,7 +1,7 @@
 import { Router } from 'express'
 
-import  { getCurrentCustomer, login, logout, register,refresh, verifyEmail,resendVerification}  from '../controllers/auth.controller.js';
-import { loginSchema, resendVerificationSchema, verifyEmailSchema } from '../validators/auth.validator.js';
+import  { getCurrentCustomer, login, logout, register,refresh, verifyEmail,resendVerification, googleAuth, linkGoogle}  from '../controllers/auth.controller.js';
+import { googleAuthSchema, loginSchema, resendVerificationSchema, verifyEmailSchema } from '../validators/auth.validator.js';
 import { validate } from '../middleware/validate.middleware.js';
 import { registerSchema } from '../validators/auth.validator.js';
 import { authenticateCustomer } from '../middleware/auth.middleware.js';
@@ -13,6 +13,8 @@ router.post('/refresh', refresh);
 router.post('/logout',logout);
 router.post('/verify-email', validate(verifyEmailSchema), verifyEmail);
 router.post('/resend-verification', validate(resendVerificationSchema), resendVerification);
+router.post('/google', validate(googleAuthSchema),googleAuth);
+router.post('/google/link',authenticateCustomer,validate(googleAuthSchema),linkGoogle);
 
 router.get('/me', authenticateCustomer, getCurrentCustomer)
 

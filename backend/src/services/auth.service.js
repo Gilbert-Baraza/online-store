@@ -1,19 +1,34 @@
 import argon2 from 'argon2';
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken'
+import { OAuth2Client } from "google-auth-library";
 
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { env } from '../config/env.js';
 import { sendVerificationEmail } from './email.service.js';
 import { logger } from '../lib/logger.js';
+import { existsSync } from 'node:fs';
 
-export const registerCustomer = async ({ name, email, phone, password, password_confirmation}) => {
+//Initialize google client
+const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
+
+//cutomer registration
+export const registerCustomer = async ({
+    name, 
+    email, 
+    phone,
+    password, 
+    password_confirmation
+    }) => {
     const normalizedEmail = email.toLowerCase().trim();
     const normalizedPhone = phone ? phone.trim() : null;
 
     if(password !== password_confirmation){
-        throw new AppError("Password does not match", 400);
+        throw new AppError(
+            "Password does not match",
+            400
+        );
     }
 
     // Hash password using Argon2id
@@ -125,38 +140,7 @@ export const loginCustomer = async ({email, password})=>{
         throw new AppError("Your account is not active", 403);
     }
 
-    //generate short-lived access token
-    const accessToken = jwt.sign({sub:customer.customerId, type:"access",},env.JWT_ACCESS_SECRET,{expiresIn: env.JWT_ACCESS_EXPIRES_IN,});
-
-    //generate refresh token
-    const refreshToken = crypto.randomBytes(64).toString("hex");
-
-    const tokenHash = crypto.createHash("sha256").update(refreshToken).digest("hex");
-
-    const tokenFamily = crypto.randomUUID();
-
-    const expiresAt = new Date( Date.now() + env.JWT_REFRESH_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000);
-
-    await prisma.refreshToken.create({
-        data:{
-            customerId: customer.customerId,
-            tokenHash,
-            tokenFamily,
-            expiresAt,
-        },
-    });
-
-    return {
-        customer:{
-            customerId: customer.customerId,
-            name: customer.name,
-            email: customer.email,
-            phone: customer.phone,
-            emailVerified: customer.emailVerified,
-        },
-        accessToken,
-        refreshToken,
-    };
+    return createCustomerSession(customer.customerId);
 }
 
 export const refreshCustomerSession = async (refreshToken) => {
@@ -435,3 +419,221 @@ export const resendCustomerVerification = async (email) => {
     }
 };
 
+
+export const createCustomerSession = async (customerId)=>{
+    const accessToken = jwt.sign({
+        sub: customerId,
+        type: "access",
+        },
+        env.JWT_ACCESS_SECRET,
+        {
+            expiresIn: env.JWT_ACCESS_EXPIRES_IN,
+        }
+    );
+
+    const refreshToken = crypto.randomBytes(64).toString("hex");
+    
+    const tokenHash = crypto.createHash("SHA256").update(refreshToken).digest("hex");
+    const tokenFamily = crypto.randomUUID();
+
+    const expiresAt = new Date( Date.now() + env.JWT_REFRESH_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000);
+    
+    await prisma.refreshToken.create({
+        data: {
+            customerId,
+            tokenHash,
+            tokenFamily,
+            expiresAt,
+        },
+    });
+
+    return { accessToken, refreshToken };
+};
+
+const verifyGoogleToken = async (idToken)=>{
+    let payload;
+    try {
+        const ticket = await googleClient.verifyIdToken({
+            idToken,
+            audience: env.GOOGLE_CLIENT_ID
+        })
+
+        payload = ticket.getPayload();
+    } catch (error) {
+        throw new AppError("Invalid Google authentication token", 401);
+    }
+
+    if(
+        !payload || 
+        !payload.sub || 
+        !payload.email || 
+        payload.email_verified !==true
+        ){
+            throw new AppError("Google account information is invalid", 401);
+        }
+    return payload
+}
+
+export const authenticateWithGoogle = async (idToken) =>{
+
+    const payload = await verifyGoogleToken(idToken)
+    const googleId = payload.sub;
+    const email = payload.email.trim().toLowerCase();
+    const name = payload.name?.trim() || email.split("@")[0];
+
+    //check whether this google identity already exist
+    const existingIdentity = await prisma.customerAuthentication.findUnique({
+        where: {
+            provider_providerUserId:{
+                provider: "GOOGLE",
+                providerUserId: googleId,
+            },
+        },
+        include: {
+            customer: true
+        },
+    });
+
+    if(existingIdentity){
+        const customer = existingIdentity.customer;
+
+        if(customer.accountStatus !== "ACTIVE"){
+            throw new AppError("Your account is not active",403)
+        }
+
+        const session = await createCustomerSession(customer.customerId);
+        return {
+            customer: {
+                customerId: customer.customerId,
+                name: customer.name,
+                email: customer.email,
+                emailVerified: customer.emailVerified,
+            },
+            ...session,
+        };
+    }
+
+    //prevent automatic linking based only on matching email
+    const existingCustomer = await prisma.customer.findUnique({
+        where: {email},
+    });
+
+    if(existingCustomer){
+        throw new AppError(
+            "An account with this email already exist. Please sign in using your existing auhtentication method and link Google from your account.",
+            409 
+        )
+    }
+
+    //create a new customer and google authentication identity
+    const customer = await prisma.customer.create({
+        data: {
+            name,
+            email,
+            emailVerified: true,
+            authenticationIdentities: {
+                create: {
+                    provider: "GOOGLE",
+                    providerUserId: googleId,
+                },
+            },
+        },
+        select: {
+            customerId: true,
+            name: true,
+            email: true,
+            emailVerified: true,
+            accountStatus: true,
+        },
+    });
+
+    const session = await createCustomerSession(customer.customerId);
+
+    return {
+        customer,
+        ...session,
+    };
+};
+
+export const linkGoogleAccount = async (customerId, idToken) =>{
+    const payload = await verifyGoogleToken(idToken);
+    const googleId = payload.sub;
+
+    try {
+        return await prisma.$transaction( async (tx) =>{
+            //confirm authenticated customer exist and active
+            const customer = await tx.customer.findUnique({
+                where: {
+                    customerId
+                },
+                select:{
+                    customerId: true,
+                    accountStatus: true,
+                },
+            });
+
+            if(!customer){
+                throw new AppError("Custmer account not found",404);
+            }
+
+            if(customer.accountStatus !== "ACTIVE"){
+                throw new AppError("Your accoutnt is not active",403);
+            }
+
+            //check whether this account is already linked
+            const existingGoogleIdentity = 
+                await tx.customerAuthentication.findUnique({
+                    where: {
+                        provider_providerUserId: {
+                            provider: "GOOGLE",
+                            providerUserId: googleId,
+                        },
+                    },
+                });
+            if(existingGoogleIdentity){
+                if(existingGoogleIdentity.customerId === customerId){
+                    return {
+                        alreadyLinked: true
+                    }
+                }
+                throw new AppError(
+                    "This Google account is already linked to another customer",
+                    409
+                );
+            }
+            //check whether the customer already has a Google identity.
+            const customerGoogleIdentity = 
+                await tx.customerAuthentication.findUnique({
+                    where: {
+                        customerId_provider: {
+                            customerId,
+                            provider: "GOOGLE",
+                        },
+                    },
+                });
+            if(customerGoogleIdentity){
+                throw new AppError(
+                    "A Google account is already linked to this customer",
+                    409
+                );
+            }
+
+            //link the verified Google identity
+            await tx.customerAuthentication.create({
+                data: {
+                    customerId,
+                    provider: "GOOGLE",
+                    providerUserId: googleId,
+                },
+            });
+        });
+    } catch (error) {
+        if(error.code === "p2002"){
+            throw new AppError(
+                "This Google account is already linked to an account",
+                409
+            );
+        }
+        throw error
+    };
+}

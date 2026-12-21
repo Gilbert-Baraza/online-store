@@ -1,18 +1,27 @@
-import { loginCustomer, registerCustomer, refreshCustomerSession, logoutCustomer, verifyCustomerEmail , resendCustomerVerification} from "../services/auth.service.js";
+import { 
+    loginCustomer, 
+    registerCustomer, 
+    refreshCustomerSession, 
+    logoutCustomer, 
+    verifyCustomerEmail , 
+    resendCustomerVerification,
+    authenticateWithGoogle,
+    linkGoogleAccount
+} from "../services/auth.service.js";
+
 import { ApiResponse } from '../utils/ApiResponse.js';
 import { env } from '../config/env.js'
-
-
 
 export const register = async (req, res, next) =>{
     try{
         const result = await registerCustomer(req.validated.body);
-        return res.status(201).json(ApiResponse.success(
-            result.verificationEmailSent
-                ? "Account created successfully. Please check your email to verify your account."
-                : "Account created, but we could not send the verification email. Please use the resend verification endpoint after mail settings are fixed.",
-            { ...result.customer, verificationEmailSent: result.verificationEmailSent },
-            201
+        return res.status(201).json(
+            ApiResponse.success(
+                result.verificationEmailSent
+                    ? "Account created successfully. Please check your email to verify your account."
+                    : "Account created, but we could not send the verification email. Please use the resend verification endpoint after mail settings are fixed.",
+                { ...result.customer, verificationEmailSent: result.verificationEmailSent },
+                201
         ));
     }catch (error){
         next(error);
@@ -106,6 +115,54 @@ export const resendVerification = async (req, res, next)=>{
     try {
         await resendCustomerVerification(req.validated.body.email);
         res.status(200).json(ApiResponse.success( "If the account exists and requires verification, a verification email will be sent."))
+    } catch (error) {
+        next(error);
+    }
+};
+
+export const googleAuth = async (req, res, next) =>{
+    try{
+        const result = await authenticateWithGoogle(
+            req.validated.body.idToken
+        );
+        res.cookie("house_of_bore_refresh", result.refreshToken, {
+            httpOnly: true,
+            secure: env.NODE_ENV === "production",
+            sameSite: "lax",
+            path: "/api/auth",
+            maxAge:
+                env.JWT_REFRESH_EXPIRES_IN_DAYS * 24 * 60 * 60 * 1000,
+        });
+
+        res.status(200).json(
+            ApiResponse.success(
+                "Google authentication successful",
+                {
+                    customer: result.customer,
+                    accessToken: result.accessToken,
+                }
+            ),
+        )
+
+    }catch(error){
+        next(error)
+    }
+};
+
+export const linkGoogle = async (req, res, next) =>{
+    try {
+        const result = await linkGoogleAccount(
+            req.customer.customerId,
+            req.validated.body.idToken
+        );
+        
+        res.status(200).json(
+            ApiResponse.success(
+                result.alreadyLinked 
+                ? "Google account already linked"
+                : "Google account linked successfully"
+            )
+        );
     } catch (error) {
         next(error);
     }
