@@ -51,3 +51,43 @@ export const sendVerificationEmail = async (email, token) => {
         `,
     });
 };
+
+export const sendPasswordResetEmail = async (email, token) => {
+  const resetUrl =
+    `${env.FRONTEND_URL}/reset-password?token=${encodeURIComponent(token)}`;
+
+  await transporter.sendMail({
+    from: env.EMAIL_FROM,
+    to: email,
+    subject: "Reset your House Of Bore password",
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: auto;">
+        <h2>Password Reset Request</h2>
+
+        <p>We received a request to reset your House Of Bore password.</p>
+
+        <p>Click the button below to create a new password.</p>
+
+        <a
+          href="${resetUrl}"
+          style="
+            display: inline-block;
+            padding: 12px 24px;
+            background-color: #111827;
+            color: white;
+            text-decoration: none;
+            border-radius: 6px;
+          "
+        >
+          Reset Password
+        </a>
+
+        <p>This link expires in 60 minutes.</p>
+
+        <p>If you did not request a password reset, ignore this email.</p>
+
+        <p>House Of Bore</p>
+      </div>
+    `,
+  });
+};

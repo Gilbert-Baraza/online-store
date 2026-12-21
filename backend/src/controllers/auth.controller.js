@@ -6,7 +6,9 @@ import {
     verifyCustomerEmail , 
     resendCustomerVerification,
     authenticateWithGoogle,
-    linkGoogleAccount
+    linkGoogleAccount,
+    requestPasswordReset,
+    resetCustomerPassword
 } from "../services/auth.service.js";
 
 import { ApiResponse } from '../utils/ApiResponse.js';
@@ -166,4 +168,35 @@ export const linkGoogle = async (req, res, next) =>{
     } catch (error) {
         next(error);
     }
+};
+
+export const forgotPassword = async (req, res, next) => {
+  try {
+    await requestPasswordReset(req.validated.body.email);
+
+    res.status(200).json(
+      ApiResponse.success(
+        "If an account with that email exists and supports password authentication, a password reset link will be sent."
+      )
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+
+export const resetPassword = async (req, res, next) => {
+  try {
+    const { token, password } = req.validated.body;
+
+    await resetCustomerPassword(token, password);
+
+    res.status(200).json(
+      ApiResponse.success(
+        "Password reset successfully. Please log in using your new password."
+      )
+    );
+  } catch (error) {
+    next(error);
+  }
 };

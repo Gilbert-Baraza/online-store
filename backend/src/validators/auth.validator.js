@@ -1,4 +1,4 @@
-import { z } from 'zod';
+import { email, z } from 'zod';
 
 export const registerSchema = z.object({
     body: z.object({
@@ -37,6 +37,22 @@ export const googleAuthSchema = z.object({
     body: z.object({
         idToken: z.string().min(1, "Google ID token is required"),
 
+    }),
+});
+
+export const forgotPasswordSchema = z.object({
+    body: z.object({
+        email: z.string().trim().email().max(255),
+    }),
+});
+
+export const resetPasswordSchema = z.object({
+    body: z.object({
+        token: z.string().min(1, "Reset token is required"),
+        password: z
+            .string()
+            .min(8, "Password must contain at least 8 characters")
+            .max(128),
     }),
 });
 

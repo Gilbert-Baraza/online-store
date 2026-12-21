@@ -6,9 +6,9 @@ import { OAuth2Client } from "google-auth-library";
 import { prisma } from '../config/prisma.js';
 import { AppError } from '../utils/AppError.js';
 import { env } from '../config/env.js';
-import { sendVerificationEmail } from './email.service.js';
+import { sendVerificationEmail, sendPasswordResetEmail} from './email.service.js';
 import { logger } from '../lib/logger.js';
-import { existsSync } from 'node:fs';
+import { email } from 'zod';
 
 //Initialize google client
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
@@ -637,3 +637,140 @@ export const linkGoogleAccount = async (customerId, idToken) =>{
         throw error
     };
 }
+
+export const requestPasswordReset = async (email) =>{
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const customer = await prisma.customer.findUnique({
+        where:{
+            email: normalizedEmail,
+        },
+        select: {
+            customerId: true,
+            email: true,
+            authenticationIdentities:{
+                where: {
+                    provider: "EMAIL",
+                },
+                select: {
+                    authId: true,
+                },
+            },
+        },
+    });
+
+    if(!customer || customer.authenticationIdentities.length === 0){
+        return;
+    }
+
+    const resetToken = crypto.randomBytes(32).toString("hex");
+
+    const tokenHash = crypto.createHash("SHA256").update(resetToken).digest("hex");
+
+    const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+
+    await prisma.$transaction(async (tx) =>{
+        //Invalidate previous unused password reset tokens
+        await tx.passwordResetToken.updateMany({
+            where:{
+                customerId: customer.customerId,
+                usedAt: null,
+            },
+            data: {
+                usedAt: new Date(),
+            },
+        });
+
+        //store the new hash token
+        await tx.passwordResetToken.create({
+            data: {
+                customerId: customer.customerId,
+                tokenHash,
+                expiresAt,
+            },
+        });
+    });
+
+    //send the email after the database transaction commits,
+    await sendPasswordResetEmail(customer.email, resetToken);
+};
+
+export const resetCustomerPassword =  async (token, newPassword) =>{
+    const tokenHash = crypto.createHash("SHA256").update(token).digest("hex");
+
+    //hash the new password 
+    const passwordHash = await argon2.hash(newPassword);
+    const now = new Date();
+
+    await prisma.$transaction(async (tx) =>{
+        const resetToken = await tx.passwordResetToken.findUnique({
+            where: {
+                tokenHash,
+            },
+        });
+
+        if(!resetToken){
+            throw new AppError("Invalid or expired password reset token", 400);
+        }
+
+        if(resetToken.usedAt || resetToken.expiresAt <=now){
+            throw new AppError("Invalid or expired password rest token", 400);
+        }
+
+         // Atomically consume the reset token.
+        const consumed = await tx.passwordResetToken.updateMany({
+        where: {
+            resetTokenId: resetToken.resetTokenId,
+            usedAt: null,
+            expiresAt: {
+            gt: now,
+            },
+        },
+        data: {
+            usedAt: now,
+        },
+        });
+
+        if (consumed.count !== 1) {
+            throw new AppError("Invalid or expired password reset token", 400);
+        }
+
+        // Update the customer's EMAIL authentication credential.
+        const updatedCredential = await tx.customerAuthentication.updateMany({
+            where: {
+                customerId: resetToken.customerId,
+                provider: "EMAIL",
+            },
+            data: {
+                passwordHash,
+            },
+        });
+
+        if (updatedCredential.count !== 1) {
+            throw new AppError("Email authentication credential not found", 400);
+        }
+
+        // Revoke all active refresh tokens for this customer.
+        await tx.refreshToken.updateMany({
+            where: {
+                customerId: resetToken.customerId,
+                revokedAt: null,
+            },
+            data: {
+                revokedAt: now,
+            },
+        });
+
+        // Invalidate any other outstanding password reset tokens.
+        await tx.passwordResetToken.updateMany({
+            where: {
+                customerId: resetToken.customerId,
+                usedAt: null,
+            },
+            data: {
+                usedAt: now,
+            },
+        });
+    });
+};
+
