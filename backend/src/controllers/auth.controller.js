@@ -8,8 +8,10 @@ export const register = async (req, res, next) =>{
     try{
         const result = await registerCustomer(req.validated.body);
         return res.status(201).json(ApiResponse.success(
-            "Account created successfully. Please check your email to verify your account.",
-            result.customer,
+            result.verificationEmailSent
+                ? "Account created successfully. Please check your email to verify your account."
+                : "Account created, but we could not send the verification email. Please use the resend verification endpoint after mail settings are fixed.",
+            { ...result.customer, verificationEmailSent: result.verificationEmailSent },
             201
         ));
     }catch (error){
@@ -103,7 +105,6 @@ export const verifyEmail = async (req, res, next) =>{
 export const resendVerification = async (req, res, next)=>{
     try {
         await resendCustomerVerification(req.validated.body.email);
-        console.log(req.validated.body.email);
         res.status(200).json(ApiResponse.success( "If the account exists and requires verification, a verification email will be sent."))
     } catch (error) {
         next(error);

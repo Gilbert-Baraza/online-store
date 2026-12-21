@@ -8,9 +8,13 @@ import { env } from '../config/env.js';
 import { sendVerificationEmail } from './email.service.js';
 import { logger } from '../lib/logger.js';
 
-export const registerCustomer = async ({ name, email, phone, password }) => {
+export const registerCustomer = async ({ name, email, phone, password, password_confirmation}) => {
     const normalizedEmail = email.toLowerCase().trim();
     const normalizedPhone = phone ? phone.trim() : null;
+
+    if(password !== password_confirmation){
+        throw new AppError("Password does not match", 400);
+    }
 
     // Hash password using Argon2id
     const passwordHash = await argon2.hash(password, {
@@ -81,7 +85,7 @@ export const registerCustomer = async ({ name, email, phone, password }) => {
             if (target.includes("phone")) {
                 throw new AppError("An account with this phone number already exists", 409);
             }
-            throw new AppError("An account with this email already exists", 409);
+            throw new AppError("An account with this email or phone already exists", 409);
         }
         throw error;
     }
@@ -375,15 +379,14 @@ export const verifyCustomerEmail  = async (token) => {
     });
 };
 
-
-export const resendCustomerVerification = async (email) =>{
+export const resendCustomerVerification = async (email) => {
     const normalizedEmail = email.trim().toLowerCase();
 
     const customer = await prisma.customer.findUnique({
         where: {
-            email: normalizedEmail
+            email: normalizedEmail,
         },
-        select:{
+        select: {
             customerId: true,
             email: true,
             emailVerified: true,
@@ -391,27 +394,28 @@ export const resendCustomerVerification = async (email) =>{
         },
     });
 
-    if(!customer || customer.emailVerified || customer.accountStatus !== "ACTIVE") return;
+    if (!customer || customer.emailVerified || customer.accountStatus !== "ACTIVE") {
+        return;
+    }
 
     const verificationToken = crypto.randomBytes(32).toString("hex");
+    const tokenHash = crypto.createHash("sha256").update(verificationToken).digest("hex");
+    const now = new Date();
+    const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
 
-    const tokenHash = crypto.createHash("SHA256").update(verificationToken).digest("hex");
-
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    
-    await prisma.$transaction( async(tx)=>{
-        //Invalidate previous verification token
+    await prisma.$transaction(async (tx) => {
+        // Invalidate any previous unused verification tokens
         await tx.emailVerificationToken.updateMany({
             where: {
                 customerId: customer.customerId,
                 usedAt: null,
             },
             data: {
-                usedAt: new Date(),
+                usedAt: now,
             },
         });
 
-        //create a new verification token
+        // Create a new verification token
         await tx.emailVerificationToken.create({
             data: {
                 customerId: customer.customerId,
@@ -421,14 +425,13 @@ export const resendCustomerVerification = async (email) =>{
         });
     });
 
-    
     try {
         await sendVerificationEmail(customer.email, verificationToken);
     } catch (emailError) {
         logger.error(
             { err: emailError, customerId: customer.customerId },
-            "Failed to send verification email during registration"
+            "Failed to resend verification email"
         );
     }
-    
-}
+};
+

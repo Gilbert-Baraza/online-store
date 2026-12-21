@@ -22,7 +22,10 @@ const envSchema = z.object({
 
     SMTP_HOST: z.string().min(1),
     SMTP_PORT: z.coerce.number().int().positive(),
-    SMTP_SECURE: z.coerce.boolean().default(false),
+    SMTP_SECURE: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((val) => val === "true"),
     SMTP_USER: z.string().min(1),
     SMTP_PASSWORD: z.string().min(1),
     EMAIL_FROM: z.string().email(),
