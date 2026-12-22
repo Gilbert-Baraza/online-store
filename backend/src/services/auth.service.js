@@ -8,7 +8,6 @@ import { AppError } from '../utils/AppError.js';
 import { env } from '../config/env.js';
 import { sendVerificationEmail, sendPasswordResetEmail} from './email.service.js';
 import { logger } from '../lib/logger.js';
-import { email } from 'zod';
 
 //Initialize google client
 const googleClient = new OAuth2Client(env.GOOGLE_CLIENT_ID);
@@ -265,6 +264,7 @@ export const refreshCustomerSession = async (refreshToken) => {
         },
         env.JWT_ACCESS_SECRET,
         {
+            algorithm: "HS256",
             expiresIn: env.JWT_ACCESS_EXPIRES_IN,
         }
     );
@@ -427,6 +427,7 @@ export const createCustomerSession = async (customerId)=>{
         },
         env.JWT_ACCESS_SECRET,
         {
+            algorithm: "HS256",
             expiresIn: env.JWT_ACCESS_EXPIRES_IN,
         }
     );

@@ -5,18 +5,25 @@ import { googleAuthSchema, loginSchema, resendVerificationSchema, verifyEmailSch
 import { validate } from '../middleware/validate.middleware.js';
 import { registerSchema, forgotPasswordSchema, resetPasswordSchema } from '../validators/auth.validator.js';
 import { authenticateCustomer } from '../middleware/auth.middleware.js';
+import { 
+  authRateLimiter,
+  loginRateLimiter,
+  emailRateLimiter,
+} from '../middleware/rate-limit.middleware.js';
+
 const router = Router();
 
-router.post('/register', validate(registerSchema), register);
-router.post('/login', validate(loginSchema), login);
+router.post('/register', authRateLimiter,validate(registerSchema), register);
+router.post('/login', loginRateLimiter,validate(loginSchema), login);
 router.post('/refresh', refresh);
-router.post('/logout',logout);
+router.post('/logout',authenticateCustomer,logout);
 router.post('/verify-email', validate(verifyEmailSchema), verifyEmail);
-router.post('/resend-verification', validate(resendVerificationSchema), resendVerification);
+router.post('/resend-verification',emailRateLimiter, validate(resendVerificationSchema), resendVerification);
 router.post('/google', validate(googleAuthSchema),googleAuth);
 router.post('/google/link',authenticateCustomer,validate(googleAuthSchema),linkGoogle);
 router.post(
   "/forgot-password",
+  emailRateLimiter,
   validate(forgotPasswordSchema),
   forgotPassword
 );

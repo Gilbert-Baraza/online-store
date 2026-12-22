@@ -20,15 +20,20 @@ export const authenticateCustomer = async (req, res, next) => {
 
     //check that the access token has not been tempered with or expired
     try {
-        decoded = jwt.verify(accessToken, env.JWT_ACCESS_SECRET);
+        decoded = jwt.verify(accessToken, env.JWT_ACCESS_SECRET, {algorithms: ["HS256"],});
     } catch {
         throw new AppError("Invalid or expired access token", 401);
     }
 
-    if (decoded.type !== "access" || !decoded.sub) {
+    if (
+        decoded.type !== "access" ||
+        typeof decoded.sub !== "string" ||
+        !decoded.iat ||
+        !decoded.exp
+    ) {
         throw new AppError("Invalid access token", 401);
     }
-
+    
     const customer = await prisma.customer.findUnique({
         where: { customerId: decoded.sub },
         select: {

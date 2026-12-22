@@ -10,7 +10,6 @@ import { env } from './config/env.js'
 import { notFoundHandler } from './middleware/notFound.middleware.js'
 import { errorHandler } from './middleware/errorHandler.middleware.js'
 import  authRouter  from './routes/auth.routes.js';
-import { authenticateCustomer } from './middleware/auth.middleware.js';
 
 import healthRoutes  from './routes/health.routes.js';
 
@@ -20,7 +19,9 @@ app.use(helmet());
 
 app.use(cors({
     origin: env.FRONTEND_URL,
-    credentials:true
+    credentials:true,
+    methods: ["GET", "POST", "PUT","PATCH", "DELETE"],
+    allowedHeaders: ["Content-Type", "Authorization"],
 }));
 
 //logger
