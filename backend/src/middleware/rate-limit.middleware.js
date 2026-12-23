@@ -1,4 +1,4 @@
-import rateLimit from 'express-rate-limit';
+import { rateLimit } from 'express-rate-limit';
 import { ApiResponse } from '../utils/ApiResponse.js';
 
 const createRateLimiter = (windowMs, limit, message)=>{

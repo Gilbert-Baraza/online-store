@@ -10,17 +10,18 @@ import {
   loginRateLimiter,
   emailRateLimiter,
 } from '../middleware/rate-limit.middleware.js';
+import { validateOrigin } from '../middleware/validate-origin.middleware.js';
 
 const router = Router();
 
 router.post('/register', authRateLimiter,validate(registerSchema), register);
-router.post('/login', loginRateLimiter,validate(loginSchema), login);
-router.post('/refresh', refresh);
-router.post('/logout',authenticateCustomer,logout);
-router.post('/verify-email', validate(verifyEmailSchema), verifyEmail);
+router.post('/login',loginRateLimiter,validate(loginSchema), login);
+router.post('/refresh', authRateLimiter,validateOrigin,refresh);
+router.post('/logout',authRateLimiter,validateOrigin,authenticateCustomer,logout);
+router.post('/verify-email',emailRateLimiter, validate(verifyEmailSchema), verifyEmail);
 router.post('/resend-verification',emailRateLimiter, validate(resendVerificationSchema), resendVerification);
-router.post('/google', validate(googleAuthSchema),googleAuth);
-router.post('/google/link',authenticateCustomer,validate(googleAuthSchema),linkGoogle);
+router.post('/google', authRateLimiter,validate(googleAuthSchema),googleAuth);
+router.post('/google/link',authRateLimiter,authenticateCustomer,validate(googleAuthSchema),linkGoogle);
 router.post(
   "/forgot-password",
   emailRateLimiter,
@@ -30,6 +31,7 @@ router.post(
 
 router.post(
   "/reset-password",
+  emailRateLimiter,
   validate(resetPasswordSchema),
   resetPassword
 );
