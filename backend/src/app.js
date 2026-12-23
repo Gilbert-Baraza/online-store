@@ -10,7 +10,7 @@ import { env } from './config/env.js'
 import { notFoundHandler } from './middleware/notFound.middleware.js'
 import { errorHandler } from './middleware/errorHandler.middleware.js'
 import  authRouter  from './routes/auth.routes.js';
-
+import adminRoutes from './routes/admin-auth.routes.js'
 import healthRoutes  from './routes/health.routes.js';
 
 const app = express();
@@ -38,6 +38,8 @@ app.use(cookieParser());
 //api routes
 app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRouter)
+app.use("/api/admin/auth", adminRoutes)
+
 //error handler
 app.use(notFoundHandler);
 app.use(errorHandler);

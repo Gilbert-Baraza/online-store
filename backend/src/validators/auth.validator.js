@@ -16,8 +16,8 @@ export const registerSchema = z.object({
 
 export const loginSchema = z.object({
     body: z.object({
-        email: z.string({required_error: "Email is required"}).trim().email().max(255),
-        password: z.string({required_error: "Password is required"}).min(1).max(128),
+        email: z.string({error: "Email is required"}).trim().email().max(255),
+        password: z.string({error: "Password is required"}).min(1).max(128),
     }),
 });
 
@@ -29,7 +29,7 @@ export const verifyEmailSchema = z.object({
 
 export const resendVerificationSchema = z.object({
     body: z.object({
-        email: z.string().trim().email().max(255),
+        email: z.string({error: "Email is required"}).trim().email().max(255),
     }),   
 });
 
@@ -42,7 +42,7 @@ export const googleAuthSchema = z.object({
 
 export const forgotPasswordSchema = z.object({
     body: z.object({
-        email: z.string().trim().email().max(255),
+        email: z.string({error: "Email is required"}).trim().email().max(255),
     }),
 });
 

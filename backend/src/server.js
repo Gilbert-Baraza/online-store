@@ -57,4 +57,4 @@ const startServer = async () => {
 };
 
 startServer();
-export {isShuttingDown}
+export { isShuttingDown }
