@@ -171,10 +171,11 @@ model Product {
   createdBy   String?          @map("created_by") @db.Uuid
   createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
-  images      ProductImage?
+  images      ProductImage[]
   variants    ProductVariant[]
   category    Category         @relation(fields: [categoryId], references: [categoryId])
   admin       Admin?           @relation("ProductCreatedBy", fields: [createdBy], references: [adminId])
+  gender ProductGender @default(UNISEX)
 
   @@index([categoryId, status])
   @@map("products")
@@ -201,7 +202,7 @@ model ProductVariant {
 
 model ProductImage {
   imageId            String   @id @default(uuid()) @map("image_id") @db.Uuid
-  productId          String   @unique(map: "product_images_one_primary_per_product", where: raw("(is_primary = true)")) @map("product_id") @db.Uuid
+  productId String @map("product_id") @db.Uuid
   imageUrl           String   @map("image_url")
   cloudinaryPublicId String?  @map("cloudinary_public_id") @db.VarChar(255)
   altText            String?  @map("alt_text") @db.VarChar(255)
@@ -212,6 +213,7 @@ model ProductImage {
 
   @@index([productId, displayOrder])
   @@map("product_images")
+  @@unique([productId], where: raw("(is_primary = true)"))
 }
 
 model Inventory {
@@ -449,6 +451,14 @@ enum ProductStatus {
   INACTIVE
 
   @@map("product_status")
+}
+
+enum ProductGender {
+  MEN
+  WOMEN
+  UNISEX
+
+  @@map("product_gender")
 }
 
 enum InventoryMovementType {

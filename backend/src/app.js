@@ -2,7 +2,9 @@ import express  from "express";
 import cors from 'cors';
 import helmet from 'helmet';
 import pinoHttp from 'pino-http';
-import cookieParser from 'cookie-parser'
+import cookieParser from 'cookie-parser';
+import categoryRoutes from "./routes/category.routes.js";
+import adminCategoryRoutes from "./routes/admin-category.routes.js";
 
 
 import { logger } from './lib/logger.js';
@@ -39,6 +41,8 @@ app.use(cookieParser());
 app.use("/api/health", healthRoutes);
 app.use("/api/auth", authRouter)
 app.use("/api/admin/auth", adminRoutes)
+app.use("/api/categories", categoryRoutes);
+app.use("/api/admin/categories", adminCategoryRoutes);
 
 //error handler
 app.use(notFoundHandler);

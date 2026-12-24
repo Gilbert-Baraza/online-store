@@ -46,7 +46,12 @@ export const login = async (req, res, next) =>{
            refreshCookieOptions
         );
 
-        return res.status(200).json(ApiResponse.success("Login successful",{customer: result.customer, accessToken: result.accessToken},));
+        return res.status(200).json(
+            ApiResponse.success(
+                "Login successful",
+                {customer: result.customer, accessToken: result.accessToken},
+            )
+        );
     }catch(error){
         next(error);
     }
