@@ -341,6 +341,7 @@ src/
 - Service and controller architecture.
 
 ### MILESTONE 9 — Customer authentication
+**Status:** `COMPLETED`
 - Customer registration.
 - Password hashing.
 - Customer login.
@@ -353,6 +354,7 @@ src/
 - Password reset.
 
 ### MILESTONE 10 — Administrator authentication and authorization
+**Status:** `COMPLETED`
 - Separate administrator login.
 - Password hashing.
 - Administrator authentication middleware.

@@ -9,6 +9,7 @@ import { refreshAdmin } from "../controllers/admin-auth.controller.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { validateOrigin } from "../middleware/validate-origin.middleware.js";
 import { adminLogout } from "../controllers/admin-auth.controller.js";
+import { authorizeAdminRoles } from "../middleware/admin-role.middleware.js";
 
 const router = Router();
 
@@ -31,7 +32,7 @@ router.post("/logout",
 );
 
 //for test
-router.get("/me", authenticateAdmin, (req, res) => {
+router.get("/me", authenticateAdmin,authorizeAdminRoles("MANAGER"), (req, res) => {
     return res.status(200).json(
         ApiResponse.success(
             "Administrator authenticated successfully",

@@ -45,7 +45,6 @@ export const authenticateAdmin = async (req, res, next) =>{
         }
 
         //retrieve admin
-
         const admin = await prisma.admin.findUnique({
             where: {
                 adminId: decoded.sub,
